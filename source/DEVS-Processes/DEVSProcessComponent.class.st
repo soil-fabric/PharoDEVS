@@ -5,7 +5,9 @@ What they send is collected and handed to the router one datagram per step, with
 
 Everything that blocks a process of a component has to be one of the simulated primitives: a Delay, a Semaphore with or without timeout, a mailbox. A process that something outside the simulation wakes up, or that waits on a file or a real socket, is not seen. A process that wakes without a transition of its own is reported in the log of the run.
 
-I am a host of the network of my simulation: my address names me for the router, #in carries datagrams in and #out carries them out.
+I am a host of the network of my simulation: my address names me for the router, #in carries datagrams in and #out carries them out. What happens to me from outside - a crash, a stop, a start with a new block - reaches me at #control, from the scenario of the run, so that it too happens in a transition of mine.
+
+A crash is a power cut: the processes are gone where they stood, no ensure block runs, nothing that was queued to be sent leaves, and what the block built is lost with the processes - the state of a component is what its block builds. A stop is orderly: the processes are terminated, their ensure blocks run, and they may wait and send while they do, in model time. A datagram that arrives at a component that is down is dropped and counted.
 "
 Class {
 	#name : 'DEVSProcessComponent',
@@ -19,7 +21,9 @@ Class {
 		'outbox',
 		'mailboxes',
 		'inTransition',
-		'undeliveredCount'
+		'state',
+		'undeliveredCount',
+		'droppedWhileDownCount'
 	],
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
@@ -50,6 +54,12 @@ DEVSProcessComponent >> after: milliseconds do: aBlock [
 	^ alarm
 ]
 
+{ #category : 'private' }
+DEVSProcessComponent >> assertInTransition [
+	inTransition ifFalse: [
+		self error: 'A component is crashed, stopped and started by an event of the model: see DEVSProcessSimulation>>at:crash: and its siblings.' ]
+]
+
 { #category : 'transport' }
 DEVSProcessComponent >> bind: anInteger [
 	"Open a mailbox on that port. Datagrams for a port nobody has bound are dropped and counted."
@@ -63,6 +73,28 @@ DEVSProcessComponent >> cancelAlarm: anAlarm [
 	alarms remove: anAlarm ifAbsent: [  ]
 ]
 
+{ #category : 'control' }
+DEVSProcessComponent >> crash [
+	"A power cut. Applied by the scenario, in a transition of this component."
+
+	self assertInTransition.
+	state := #crashed.
+	processSimulation log: #crash component: self detail: ''.
+	self livingProcesses do: [ :each | self kill: each ].
+	processSimulation cancelDelaysOf: self.
+	alarms removeAll.
+	outbox removeAll.
+	pendingStart := nil.
+	mailboxes values do: [ :box | box close ]
+]
+
+{ #category : 'accessing' }
+DEVSProcessComponent >> droppedWhileDownCount [
+	"Datagrams that arrived while this component was crashed or stopped."
+
+	^ droppedWhileDownCount
+]
+
 { #category : 'alarms' }
 DEVSProcessComponent >> earliestAlarm [
 	^ alarms ifEmpty: [ nil ] ifNotEmpty: [ alarms first ]
@@ -70,10 +102,10 @@ DEVSProcessComponent >> earliestAlarm [
 
 { #category : 'modeling' }
 DEVSProcessComponent >> externalTransition [
-	| message |
-	message := self peekFrom: #in.
-	message ifNil: [ ^ self ].
-	self inTransitionDo: [ self receive: message ]
+	(self peekFrom: #control) ifNotNil: [ :command |
+		^ self inTransitionDo: [ command applyTo: self ] ].
+	(self peekFrom: #in) ifNotNil: [ :message |
+		self inTransitionDo: [ self receive: message ] ]
 ]
 
 { #category : 'alarms' }
@@ -114,7 +146,10 @@ DEVSProcessComponent >> inTransitionDo: aBlock [
 DEVSProcessComponent >> initialize [
 	super initialize.
 	self addInputPortNamed: #in.
+	self addInputPortNamed: #control.
 	self addOutputPortNamed: #out.
+	state := #new.
+	droppedWhileDownCount := 0.
 	alarms := SortedCollection sortBlock: [ :a :b | a isBefore: b ].
 	outbox := OrderedCollection new.
 	mailboxes := Dictionary new.
@@ -132,8 +167,26 @@ DEVSProcessComponent >> internalTransition [
 	self inTransitionDo: [
 		pendingStart ifNotNil: [ :block |
 			pendingStart := nil.
-			self spawn: block named: 'main' ].
+			self restart: block ].
 		self fireDueAlarms ]
+]
+
+{ #category : 'testing' }
+DEVSProcessComponent >> isDown [
+	^ state == #crashed or: [ state == #stopped ]
+]
+
+{ #category : 'testing' }
+DEVSProcessComponent >> isRunning [
+	^ state == #running
+]
+
+{ #category : 'private' }
+DEVSProcessComponent >> kill: aProcess [
+	"As a power cut would: the process is not unwound, so no ensure block of it runs."
+
+	aProcess suspend.
+	aProcess suspendedContext: nil
 ]
 
 { #category : 'processes' }
@@ -196,6 +249,9 @@ DEVSProcessComponent >> processSimulation: aSimulation [
 
 { #category : 'transport' }
 DEVSProcessComponent >> receive: aMessage [
+	self isDown ifTrue: [
+		droppedWhileDownCount := droppedWhileDownCount + 1.
+		^ self ].
 	(mailboxes at: aMessage destinationPort ifAbsent: [ nil ])
 		ifNil: [
 			undeliveredCount := undeliveredCount + 1.
@@ -212,6 +268,19 @@ DEVSProcessComponent >> reportUnhandledError: anError [
 		component: self
 		detail: anError class name , ': ' , anError messageText asString.
 	Processor activeProcess terminate
+]
+
+{ #category : 'control' }
+DEVSProcessComponent >> restart: aBlock [
+	"Start the component, again or for the first time, with a block that builds what the component has: its state is whatever the block makes."
+
+	self assertInTransition.
+	state == #running ifTrue: [
+		^ processSimulation log: #restartIgnored component: self detail: 'it is running' ].
+	state := #running.
+	processSimulation log: #start component: self detail: ''.
+	mailboxes values do: [ :box | box close ].
+	self spawn: aBlock named: 'main'
 ]
 
 { #category : 'alarms' }
@@ -256,6 +325,17 @@ DEVSProcessComponent >> start: aBlock [
 
 	processSimulation isNew ifFalse: [ ^ self error: 'A component is started before the run.' ].
 	pendingStart := aBlock
+]
+
+{ #category : 'control' }
+DEVSProcessComponent >> stop [
+	"An orderly stop. Applied by the scenario, in a transition of this component. The processes are terminated, so their ensure blocks run, in model time, and may wait and send."
+
+	self assertInTransition.
+	state := #stopped.
+	processSimulation log: #stop component: self detail: ''.
+	pendingStart := nil.
+	self livingProcesses do: [ :each | processSimulation terminateAsync: each ]
 ]
 
 { #category : 'modeling' }

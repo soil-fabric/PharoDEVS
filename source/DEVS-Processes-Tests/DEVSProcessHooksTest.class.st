@@ -81,6 +81,18 @@ DEVSProcessHooksTest >> testASecondSimulationIsRefusedWhileOneIsInstalled [
 ]
 
 { #category : 'tests' }
+DEVSProcessHooksTest >> testAfterAComponentCrashedInTheMiddleOfADelay [
+	| before |
+	before := self imageState.
+	(simulation componentNamed: 'victim') start: [
+		[ (Delay forSeconds: 100) wait ] ensure: [ (Delay forSeconds: 5) wait ] ].
+	simulation at: 50 crash: 'victim'.
+	simulation runTo: 1000.
+	self assert: self imageState equals: before.
+	self assert: simulation leakedProcesses isEmpty
+]
+
+{ #category : 'tests' }
 DEVSProcessHooksTest >> testAfterANormalRun [
 	| before |
 	before := self imageState.

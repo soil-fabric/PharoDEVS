@@ -58,9 +58,8 @@ DEVSProcessTransportTest >> testADatagramForAPortNobodyBoundIsCountedAndLogged [
 	simulation addComponentNamed: 'b' address: '10.0.0.2'.
 	simulation runTo: 1000.
 	self assert: (simulation componentNamed: 'b') undeliveredCount equals: 1.
-	self assert: simulation log size equals: 1.
-	self assert: simulation log first kind equals: #undelivered.
-	self assert: simulation log first componentName equals: 'b'
+	self assert: (simulation log select: [ :each | each kind == #undelivered ]) size equals: 1.
+	self assert: (simulation log detect: [ :each | each kind == #undelivered ]) componentName equals: 'b'
 ]
 
 { #category : 'tests' }
