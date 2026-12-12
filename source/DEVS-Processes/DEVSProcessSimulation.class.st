@@ -1,0 +1,405 @@
+"
+A simulation of components that run real Pharo processes, under model time. One millisecond of the real code - a Delay of 250, a Semaphore timeout of 1000 - is one tick of the model. The same seed gives the same run.
+
+The model is a DEVSNetwork of DEVSProcessComponents with a DEVSTimedNetworkRouter between them, driven by the ordinary DEVSRootSolver. The solver runs in a controller process of priority 25 and the processes of the components run above it, at 30 or more. So the solver is only scheduled when every process waits - which is exactly when the model's next event may happen - and the test that calls #runTo: waits for the controller in real time, with a deadline.
+
+Time, randomness and unhandled errors reach the processes through hooks that are installed in the image for the length of the run, and only for that, by DEVSProcessHooks. There can be one simulation at a time in an image. A run ends - normally, by an error in the model, or at the deadline - by taking the processes of the components down while the hooks and the clock are still there, so that what they do when they end happens in model time and nothing of the simulation is waited on after it is gone; only then do the hooks go. The run is then over: a simulation runs once.
+"
+Class {
+	#name : 'DEVSProcessSimulation',
+	#superclass : 'Object',
+	#instVars : [
+		'seed',
+		'epochMicroseconds',
+		'network',
+		'devsSimulation',
+		'components',
+		'log',
+		'delays',
+		'sequence',
+		'realTimeout',
+		'teardownTimeout',
+		'state',
+		'finishedAt',
+		'teardownTime',
+		'hooks',
+		'terminating',
+		'leakedProcesses'
+	],
+	#classVars : [
+		'Current'
+	],
+	#category : 'DEVS-Processes',
+	#package : 'DEVS-Processes'
+}
+
+{ #category : 'accessing' }
+DEVSProcessSimulation class >> current [
+	"The simulation that has its hooks in the image right now, if any."
+
+	^ Current
+]
+
+{ #category : 'recovery' }
+DEVSProcessSimulation class >> releaseHooks [
+	"For an image whose run was cut short by something that no ensure block survives: put the hooks out."
+
+	Current ifNotNil: [ :simulation | simulation uninstallHooks ]
+]
+
+{ #category : 'instance creation' }
+DEVSProcessSimulation class >> seed: anInteger [
+	^ self new
+		seed: anInteger;
+		yourself
+]
+
+{ #category : 'components' }
+DEVSProcessSimulation >> addComponentNamed: aString address: anAddress [
+	"A machine of the simulation. Its address is what the router knows it by."
+
+	| component |
+	state == #new ifFalse: [ ^ self error: 'Components are added before the run.' ].
+	components at: aString ifPresent: [ :each | ^ self error: 'There is a component ' , aString , ' already.' ].
+	components do: [ :each |
+		each address = anAddress ifTrue: [ ^ self error: 'There is a component at ' , anAddress asString , ' already.' ] ].
+	component := DEVSProcessComponent new
+		name: aString;
+		address: anAddress;
+		processSimulation: self;
+		generator: (Random seed: (self seedFor: aString));
+		yourself.
+	network addHost: component.
+	^ components at: aString put: component
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> componentNamed: aString [
+	^ components at: aString
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> components [
+	^ components values
+]
+
+{ #category : 'running' }
+DEVSProcessSimulation >> controlDo: aBlock within: seconds [
+	"Run aBlock in a controller process, below every process of the components, and wait for it in real time. Answers nil when it finished, the error that ended it, or #timeout."
+
+	| done failure controller |
+	done := Semaphore new.
+	controller := [
+		[ aBlock value ] on: Error do: [ :error |
+			failure := error.
+			error return ].
+		done signal ] newProcess.
+	controller
+		priority: self controllerPriority;
+		name: 'devs processes controller'.
+	controller resume.
+	(done waitTimeoutSeconds: seconds) ifTrue: [
+		controller terminate.
+		^ #timeout ].
+	"The controller has said it is done; it still has to end, and it is below the caller."
+	[ controller isTerminated ] whileFalse: [ (Delay forMilliseconds: 1) wait ].
+	^ failure
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> controllerPriority [
+	^ 25
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> devsSimulation [
+	"The DEVSSimulation underneath, for its event log and for subscribing to what the model does."
+
+	^ devsSimulation
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> epochMicroseconds [
+	"What the wall clock reads, in microseconds since the Unix epoch, when the model is at time 0."
+
+	^ epochMicroseconds
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> epochMicroseconds: anInteger [
+	epochMicroseconds := anInteger
+]
+
+{ #category : 'delays' }
+DEVSProcessSimulation >> forgetDelay: aDelay [
+	delays removeKey: aDelay ifAbsent: [ nil ]
+]
+
+{ #category : 'initialization' }
+DEVSProcessSimulation >> initialize [
+	super initialize.
+	seed := 0.
+	epochMicroseconds := 946684800000000.
+	network := DEVSNetwork new
+		name: #net;
+		yourself.
+	network router: DEVSTimedNetworkRouter new.
+	devsSimulation := DEVSSimulation new
+		model: network;
+		coordinator: DEVSRootSolver new;
+		yourself.
+	components := OrderedDictionary new.
+	log := OrderedCollection new.
+	delays := IdentityDictionary new.
+	sequence := 0.
+	realTimeout := 30.
+	teardownTimeout := 5.
+	state := #new.
+	terminating := IdentitySet new.
+	leakedProcesses := #()
+]
+
+{ #category : 'hooks' }
+DEVSProcessSimulation >> installHooks [
+	Current ifNotNil: [
+		^ DEVSProcessSimulationBusy signal: 'Another simulation of controlled processes is installed in this image.' ].
+	hooks := DEVSProcessHooks new.
+	hooks install.
+	Current := self
+]
+
+{ #category : 'testing' }
+DEVSProcessSimulation >> isNew [
+	^ state == #new
+]
+
+{ #category : 'testing' }
+DEVSProcessSimulation >> isRunning [
+	^ state == #running
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> leakedProcesses [
+	"Processes of the components that could not be ended when the run was taken down. None, normally."
+
+	^ leakedProcesses
+]
+
+{ #category : 'processes' }
+DEVSProcessSimulation >> livingProcesses [
+	"Every process that belongs to a component of this simulation."
+
+	| index |
+	index := DEVSProcessContext soleInstance index.
+	^ Process allInstances select: [ :each |
+		each isTerminated not and: [
+			(each psValueAt: index)
+				ifNil: [ false ]
+				ifNotNil: [ :component | component processSimulation == self ] ] ]
+]
+
+{ #category : 'processes' }
+DEVSProcessSimulation >> livingProcessesOf: aComponent [
+	| index |
+	index := DEVSProcessContext soleInstance index.
+	^ Process allInstances select: [ :each |
+		each isTerminated not and: [ (each psValueAt: index) == aComponent ] ]
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> log [
+	"What happened in the run besides what the processes did themselves, as DEVSProcessLogEntry: unhandled errors, datagrams to a port nobody listened on."
+
+	^ log
+]
+
+{ #category : 'logging' }
+DEVSProcessSimulation >> log: aSymbol component: aComponent detail: aString [
+	log add: (DEVSProcessLogEntry new
+		time: self now;
+		componentName: (aComponent ifNotNil: [ :each | each name ]);
+		kind: aSymbol;
+		detail: aString;
+		yourself)
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> network [
+	^ network
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> nextSequence [
+	^ sequence := sequence + 1
+]
+
+{ #category : 'time' }
+DEVSProcessSimulation >> now [
+	"Model time in milliseconds. While the run is taken down it goes on from where the run ended."
+
+	^ teardownTime ifNil: [ devsSimulation coordinator time ]
+]
+
+{ #category : 'time' }
+DEVSProcessSimulation >> nowMicroseconds [
+	^ epochMicroseconds + (self now * 1000)
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> processPriority [
+	"The priority of the processes of the components: above the controller, and below what a test runs at."
+
+	^ Processor userBackgroundPriority
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> realTimeout [
+	"How long, in real seconds, the run may take."
+
+	^ realTimeout
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> realTimeout: seconds [
+	realTimeout := seconds
+]
+
+{ #category : 'delays' }
+DEVSProcessSimulation >> registerDelay: aDelay alarm: anAlarm [
+	delays at: aDelay put: anAlarm
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> router [
+	^ network router
+]
+
+{ #category : 'running' }
+DEVSProcessSimulation >> runTo: endTime [
+	"Run the model up to endTime milliseconds, and take everything down. Raises what ended the run early - an error in the model, or a DEVSProcessRunTimeout - after the simulation is down and the hooks are out. A simulation runs once."
+
+	| solved tornDown |
+	state == #new ifFalse: [ ^ self error: 'A simulation runs once.' ].
+	self installHooks.
+	[
+		state := #running.
+		solved := self controlDo: [
+			self solveTo: endTime.
+			finishedAt := endTime ] within: realTimeout.
+		state := #tearingDown.
+		tornDown := self controlDo: [ self terminateComponentProcesses ] within: teardownTimeout.
+		leakedProcesses := self livingProcesses ]
+		ensure: [
+			state := #finished.
+			self uninstallHooks ].
+	solved == #timeout ifTrue: [
+		^ DEVSProcessRunTimeout signal: 'The run did not end within ' , realTimeout printString , ' seconds of real time, at model time ' , finishedAt printString ].
+	solved ifNotNil: [ ^ solved signal ].
+	tornDown ifNotNil: [ ^ tornDown == #timeout
+		ifTrue: [ DEVSProcessRunTimeout signal: 'The processes could not be ended in time.' ]
+		ifFalse: [ tornDown signal ] ].
+	leakedProcesses ifNotEmpty: [
+		^ DEVSProcessRunTimeout signal: leakedProcesses size printString , ' processes were left over.' ]
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> seed [
+	^ seed
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> seed: anInteger [
+	seed := anInteger
+]
+
+{ #category : 'private' }
+DEVSProcessSimulation >> seedFor: aString [
+	"A seed for the generator of a component, from the seed of the run and the name of the component only - not from how many components there are, or in which order they were added."
+
+	^ ((seed * 7919) + aString hash) \\ 2147483646 + 1
+]
+
+{ #category : 'processes' }
+DEVSProcessSimulation >> settleAlarms [
+	"Fire the earliest alarm of any component, and answer true; or false if there is none. This is how the run is taken down: it is not the solver that goes on, but what the ending processes wait for does."
+
+	| next |
+	components do: [ :each |
+		each earliestAlarm ifNotNil: [ :alarm |
+			(next isNil or: [ alarm isBefore: next ]) ifTrue: [ next := alarm ] ] ].
+	next ifNil: [ ^ false ].
+	teardownTime := teardownTime max: next time.
+	next component fireAlarm: next.
+	^ true
+]
+
+{ #category : 'running' }
+DEVSProcessSimulation >> solveTo: endTime [
+	"The solver, up to and including the events at endTime; it does not do the first one beyond it, as DEVSSimulation>>runTo: does."
+
+	| solver |
+	solver := devsSimulation coordinator.
+	solver component: network.
+	solver prepareToStart.
+	[ network timeNext <= endTime ] whileTrue: [ solver simulationStep ].
+	solver prepareToStop
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> teardownTimeout [
+	"How long, in real seconds, taking down the processes may take."
+
+	^ teardownTimeout
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> teardownTimeout: seconds [
+	teardownTimeout := seconds
+]
+
+{ #category : 'processes' }
+DEVSProcessSimulation >> terminateComponentProcesses [
+	"The order is the point. The hooks are still in, so what the ending processes do - an ensure block that waits, a socket that closes - goes to the model's clock and nowhere else; the controller is still there to fire what they wait for; and each process is ended from a process of its own, because #terminate waits for the unwinding of the process, which may wait for this one."
+
+	| deadline |
+	teardownTime := finishedAt ifNil: [ devsSimulation coordinator time ].
+	components do: [ :each | each prepareTeardown ].
+	deadline := Time primUTCMicrosecondsClock + (teardownTimeout * 900000).
+	[ self livingProcesses isEmpty ] whileFalse: [
+		self terminateNewcomers.
+		self settleAlarms ifFalse: [
+			Time primUTCMicrosecondsClock > deadline ifTrue: [ ^ self ].
+			(Delay forMilliseconds: 5) wait ] ]
+]
+
+{ #category : 'processes' }
+DEVSProcessSimulation >> terminateNewcomers [
+	self livingProcesses do: [ :each |
+		(terminating includes: each) ifFalse: [
+			terminating add: each.
+			[ each terminate ] forkAt: self processPriority named: 'devs terminator' ] ]
+]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> unhandledErrors [
+	^ log select: #isUnhandledError
+]
+
+{ #category : 'hooks' }
+DEVSProcessSimulation >> uninstallHooks [
+	[ hooks ifNotNil: [ :each | each restore ] ]
+		ensure: [ Current == self ifTrue: [ Current := nil ] ]
+]
+
+{ #category : 'delays' }
+DEVSProcessSimulation >> unscheduleDelay: aDelay [
+	"A process stops waiting on a Delay. Answers true when that is no business of the image's scheduler: the Delay was one of the alarms here, or the process belongs to a component and so did not use the scheduler of the image at all."
+
+	| alarm |
+	alarm := delays removeKey: aDelay ifAbsent: [ nil ].
+	alarm ifNotNil: [
+		alarm component cancelAlarm: alarm.
+		aDelay instVarNamed: 'beingWaitedOn' put: false.
+		^ true ].
+	^ DEVSProcessContext value notNil
+]
