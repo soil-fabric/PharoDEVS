@@ -24,7 +24,8 @@ Class {
 		'state',
 		'undeliveredCount',
 		'droppedWhileDownCount',
-		'ephemeralPort'
+		'ephemeralPort',
+		'tcp'
 	],
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
@@ -74,8 +75,7 @@ DEVSProcessComponent >> bindEphemeral [
 	"A mailbox on a port of the component's own choosing, for whoever sends without having bound one: an answer has to find its way back. The ports count up from 49152 and are not given out twice, so a late answer to a closed socket does not reach the next one."
 
 	| port |
-	[ port := ephemeralPort.
-	ephemeralPort := ephemeralPort + 1.
+	[ port := self nextEphemeralPort.
 	mailboxes includesKey: port ] whileTrue.
 	^ self bind: port
 ]
@@ -97,7 +97,8 @@ DEVSProcessComponent >> crash [
 	alarms removeAll.
 	outbox removeAll.
 	pendingStart := nil.
-	mailboxes values do: [ :box | box close ]
+	mailboxes values do: [ :box | box close ].
+	tcp dropAll
 ]
 
 { #category : 'accessing' }
@@ -167,7 +168,8 @@ DEVSProcessComponent >> initialize [
 	outbox := OrderedCollection new.
 	mailboxes := Dictionary new.
 	inTransition := false.
-	undeliveredCount := 0
+	undeliveredCount := 0.
+	tcp := DEVSProcessTCPStack component: self
 ]
 
 { #category : 'modeling' }
@@ -212,6 +214,14 @@ DEVSProcessComponent >> mailboxOn: anInteger [
 	^ mailboxes at: anInteger ifAbsent: [ nil ]
 ]
 
+{ #category : 'transport' }
+DEVSProcessComponent >> nextEphemeralPort [
+	"The next port of the component's own choosing, from 49152 on, for UDP and TCP alike. A port is not given out twice."
+
+	ephemeralPort := ephemeralPort + 1.
+	^ ephemeralPort - 1
+]
+
 { #category : 'accessing' }
 DEVSProcessComponent >> nextSeed [
 	"A seed for a generator that a process of this component creates for itself, drawn from the generator of the component. Positive and below the modulus of the generator."
@@ -242,7 +252,8 @@ DEVSProcessComponent >> prepareTeardown [
 
 	pendingStart := nil.
 	outbox removeAll.
-	mailboxes values do: [ :box | box closeQuietly ]
+	mailboxes values do: [ :box | box closeQuietly ].
+	tcp releaseQuietly
 ]
 
 { #category : 'printing' }
@@ -262,6 +273,7 @@ DEVSProcessComponent >> processSimulation: aSimulation [
 
 { #category : 'transport' }
 DEVSProcessComponent >> receive: aMessage [
+	(aMessage payload isKindOf: DEVSProcessTCPSegment) ifTrue: [ ^ self receiveSegment: aMessage ].
 	self isDown ifTrue: [
 		droppedWhileDownCount := droppedWhileDownCount + 1.
 		^ self ].
@@ -270,6 +282,16 @@ DEVSProcessComponent >> receive: aMessage [
 			undeliveredCount := undeliveredCount + 1.
 			processSimulation log: #undelivered component: self detail: aMessage printString ]
 		ifNotNil: [ :box | box deliver: aMessage ]
+]
+
+{ #category : 'transport' }
+DEVSProcessComponent >> receiveSegment: aMessage [
+	"A segment of a TCP connection: a crashed component does not hear it, a stopped one only for the connections it was closing."
+
+	state == #crashed ifTrue: [
+		droppedWhileDownCount := droppedWhileDownCount + 1.
+		^ self ].
+	(tcp receive: aMessage stopped: state == #stopped) ifFalse: [ droppedWhileDownCount := droppedWhileDownCount + 1 ]
 ]
 
 { #category : 'processes' }
@@ -293,6 +315,7 @@ DEVSProcessComponent >> restart: aBlock [
 	state := #running.
 	processSimulation log: #start component: self detail: ''.
 	mailboxes values do: [ :box | box close ].
+	tcp dropAll.
 	self spawn: aBlock named: 'main'
 ]
 
@@ -348,7 +371,15 @@ DEVSProcessComponent >> stop [
 	state := #stopped.
 	processSimulation log: #stop component: self detail: ''.
 	pendingStart := nil.
-	self livingProcesses do: [ :each | processSimulation terminateAsync: each ]
+	self livingProcesses do: [ :each | processSimulation terminateAsync: each ].
+	tcp closeAll
+]
+
+{ #category : 'accessing' }
+DEVSProcessComponent >> tcp [
+	"The TCP connections and listeners of this component."
+
+	^ tcp
 ]
 
 { #category : 'modeling' }
