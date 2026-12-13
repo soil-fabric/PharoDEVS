@@ -87,6 +87,18 @@ DEVSProcessSimulation >> addComponentNamed: aString address: anAddress [
 	^ components at: aString put: component
 ]
 
+{ #category : 'components' }
+DEVSProcessSimulation >> addressOfHost: aString seenFrom: aComponent [
+	"What a host name means in this run, which has no name service: localhost is the component asking, the name of a component is its address, an address is itself (even where nobody is - the router drops what is sent there). Anything else is nil. Case does not matter in a name."
+
+	| name |
+	name := aString asString.
+	name asLowercase = 'localhost' ifTrue: [ ^ aComponent address ].
+	components do: [ :each | each name asLowercase = name asLowercase ifTrue: [ ^ each address ] ].
+	components do: [ :each | each address = name ifTrue: [ ^ name ] ].
+	^ (self isDottedQuad: name) ifTrue: [ name ] ifFalse: [ nil ]
+]
+
 { #category : 'scenario' }
 DEVSProcessSimulation >> at: aTime crash: aComponentName [
 	"At that model time the component crashes: its processes are gone, no ensure block runs."
@@ -223,6 +235,13 @@ DEVSProcessSimulation >> installHooks [
 ]
 
 { #category : 'testing' }
+DEVSProcessSimulation >> isDottedQuad: aString [
+	| parts |
+	parts := aString substrings: '.'.
+	^ parts size = 4 and: [ parts allSatisfy: [ :each | each isAllDigits and: [ each asInteger < 256 ] ] ]
+]
+
+{ #category : 'testing' }
 DEVSProcessSimulation >> isNew [
 	^ state == #new
 ]
@@ -275,6 +294,14 @@ DEVSProcessSimulation >> log: aSymbol component: aComponent detail: aString [
 		kind: aSymbol;
 		detail: aString;
 		yourself)
+]
+
+{ #category : 'components' }
+DEVSProcessSimulation >> nameOfHostAt: anAddressString [
+	"The name of the component with that address, or nil."
+
+	components do: [ :each | each address = anAddressString ifTrue: [ ^ each name ] ].
+	^ nil
 ]
 
 { #category : 'accessing' }
