@@ -1,7 +1,7 @@
 "
 Everything a simulation changes in the image, in one place, for the length of one run.
 
-Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Six methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, and Socket class>>newTCP and newTCP:, which answer a simulated TCP socket; outside a component each of them is a real socket. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
+Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Nine methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, Socket class>>newTCP and newTCP:, which answer a simulated TCP socket, and the three ways of NetNameResolver class to look up a name or an address, which a component answers from the names and addresses of the components of the run instead of from the network; outside a component each of them is the real one. What depends on more than the image has - Zinc - is added by subclasses of DEVSProcessHooksExtension, and installed and restored here like the rest. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
 
 It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the classes of the singletons and the method tables of Time class, Random and Socket class as they were.
 "
@@ -110,7 +110,28 @@ DEVSProcessHooks >> initialize [
 			source: 'newTCP: addressFamily
 	^ DEVSProcessContext value
 		ifNil: [ self {original} addressFamily ]
-		ifNotNil: [ :component | DEVSProcessTCPSocket component: component ]' }
+		ifNotNil: [ :component | DEVSProcessTCPSocket component: component ]'.
+		DEVSProcessMethodSwap
+			in: NetNameResolver class
+			selector: #addressForName:timeout:
+			source: 'addressForName: hostName timeout: seconds
+	^ DEVSProcessContext value
+		ifNil: [ self perform: #{original} with: hostName with: seconds ]
+		ifNotNil: [ :component | component resolveHost: hostName ]'.
+		DEVSProcessMethodSwap
+			in: NetNameResolver class
+			selector: #addressForName:
+			source: 'addressForName: hostName
+	^ DEVSProcessContext value
+		ifNil: [ self perform: #{original} with: hostName ]
+		ifNotNil: [ :component | component resolveHost: hostName ]'.
+		DEVSProcessMethodSwap
+			in: NetNameResolver class
+			selector: #nameForAddress:timeout:
+			source: 'nameForAddress: anAddress timeout: seconds
+	^ DEVSProcessContext value
+		ifNil: [ self perform: #{original} with: anAddress with: seconds ]
+		ifNotNil: [ :component | component nameOfAddress: anAddress ]' } , DEVSProcessHooksExtension allSwaps
 ]
 
 { #category : 'operations' }

@@ -83,6 +83,13 @@ DEVSProcessTCPSocket >> acceptSyn: aMessage [
 	halfOpen := halfOpen + 1
 ]
 
+{ #category : 'accessing' }
+DEVSProcessTCPSocket >> address [
+	"Shortcut, as in the plugin socket."
+
+	^ self localAddress
+]
+
 { #category : 'accepting' }
 DEVSProcessTCPSocket >> beAcceptedFrom: aMessage by: aListener [
 	"A new connection for a #syn: it answers with #synAck and counts as made when the first #ack comes."
@@ -395,6 +402,75 @@ DEVSProcessTCPSocket >> queue: aSegment [
 	retransmitAlarm ifNil: [ self scheduleRetransmit ]
 ]
 
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveAvailableDataInto: aStringOrByteArray [
+	^ self receiveAvailableDataInto: aStringOrByteArray startingAt: 1
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveAvailableDataInto: aStringOrByteArray startingAt: startIndex [
+	"All that is there and fits, no waiting. Answers the number of bytes."
+
+	| position bytesRead |
+	position := startIndex.
+	[ self dataAvailable and: [ position - 1 < aStringOrByteArray size ] ] whileTrue: [
+		bytesRead := self receiveSomeDataInto: aStringOrByteArray startingAt: position.
+		bytesRead = 0 ifTrue: [ ^ position - startIndex ].
+		position := position + bytesRead ].
+	^ position - startIndex
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataInto: aStringOrByteArray [
+	^ self receiveDataInto: aStringOrByteArray startingAt: 1
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataInto: aStringOrByteArray startingAt: start [
+	"Waits for data once, as long as it takes. The answer is zero when the connection ended before there was any."
+
+	| bytesRead closed |
+	bytesRead := 0.
+	closed := false.
+	[ closed not and: [ bytesRead = 0 ] ] whileTrue: [
+		self waitForDataIfClosed: [ closed := true ].
+		bytesRead := self receiveSomeDataInto: aStringOrByteArray startingAt: start ].
+	^ bytesRead
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataSignallingClosedInto: aStringOrByteArray startingAt: start [
+	"Waits until something is read; signals ConnectionClosed if the connection is over, ConnectionTimedOut after the standard timeout."
+
+	| bytesRead |
+	bytesRead := 0.
+	[ bytesRead = 0 ] whileTrue: [
+		self waitForData.
+		bytesRead := self receiveSomeDataInto: aStringOrByteArray startingAt: start ].
+	^ bytesRead
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataSignallingTimeout: seconds into: aStringOrByteArray startingAt: start [
+	"Waits for data once for that many seconds; signals ConnectionTimedOut or ConnectionClosed."
+
+	self waitForDataFor: seconds.
+	^ self receiveSomeDataInto: aStringOrByteArray startingAt: start
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataTimeout: seconds into: aStringOrByteArray [
+	^ self receiveDataTimeout: seconds into: aStringOrByteArray startingAt: 1
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveDataTimeout: seconds into: aStringOrByteArray startingAt: start [
+	"Waits for data once for that many seconds. The answer is zero if there was none in time or the connection ended."
+
+	self waitForDataFor: seconds ifClosed: [  ] ifTimedOut: [  ].
+	^ self receiveSomeDataInto: aStringOrByteArray startingAt: start
+]
+
 { #category : 'private' }
 DEVSProcessTCPSocket >> receiveReset [
 	"The other end has no such connection, or it ended it: here it is over, now."
@@ -438,6 +514,18 @@ DEVSProcessTCPSocket >> receiveSequenced: aSegment [
 	[ (next := outOfOrder removeKey: receiveNext ifAbsent: [ nil ]) notNil ] whileTrue: [ self deliver: next ].
 	self sendAcknowledgement.
 	self wake
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveSomeDataInto: aStringOrByteArray [
+	^ self receiveSomeDataInto: aStringOrByteArray startingAt: 1
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> receiveSomeDataInto: aStringOrByteArray startingAt: start [
+	"What is there, no waiting; as many bytes as fit from start on."
+
+	^ self receiveSomeDataInto: aStringOrByteArray startingAt: start count: aStringOrByteArray size - start + 1
 ]
 
 { #category : 'receiving' }
@@ -559,6 +647,13 @@ DEVSProcessTCPSocket >> sendData: aStringOrByteArray [
 ]
 
 { #category : 'sending' }
+DEVSProcessTCPSocket >> sendData: aStringOrByteArray count: n [
+	"All n bytes of the buffer, in segments."
+
+	self sendSomeData: aStringOrByteArray startIndex: 1 count: n
+]
+
+{ #category : 'sending' }
 DEVSProcessTCPSocket >> sendDone [
 	^ true
 ]
@@ -566,6 +661,11 @@ DEVSProcessTCPSocket >> sendDone [
 { #category : 'private' }
 DEVSProcessTCPSocket >> sendReset [
 	self send: (DEVSProcessTCPSegment kind: #rst sequence: sendNext acknowledgement: receiveNext bytes: nil)
+]
+
+{ #category : 'sending' }
+DEVSProcessTCPSocket >> sendSomeData: aStringOrByteArray [
+	^ self sendSomeData: aStringOrByteArray startIndex: 1 count: aStringOrByteArray size
 ]
 
 { #category : 'sending' }
@@ -648,11 +748,31 @@ DEVSProcessTCPSocket >> waitForData [
 DEVSProcessTCPSocket >> waitForDataFor: seconds [
 	"Wait, in model time, until bytes - or the end of the stream - can be read. Signals ConnectionClosed if the connection is over, ConnectionTimedOut if nothing came in that many seconds."
 
+	^ self
+		waitForDataFor: seconds
+		ifClosed: [ ConnectionClosed signal: 'Connection closed while waiting for data.' ]
+		ifTimedOut: [ ConnectionTimedOut signal: 'Data receive timed out.' ]
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> waitForDataFor: seconds ifClosed: closedBlock ifTimedOut: timedOutBlock [
+	"Wait, in model time, for bytes or the end of the stream. If the connection is over before, closedBlock is evaluated; if that many seconds pass first, timedOutBlock."
+
 	| deadline |
 	deadline := self deadlineAfter: seconds.
 	[ self dataAvailable ] whileFalse: [
-		self isConnected ifFalse: [ ^ ConnectionClosed signal: 'Connection closed while waiting for data.' ].
-		(self waitUntil: deadline) ifFalse: [ ^ ConnectionTimedOut signal: 'Data receive timed out.' ] ].
+		self isConnected ifFalse: [ ^ closedBlock value ].
+		(self waitUntil: deadline) ifFalse: [ ^ timedOutBlock value ] ].
+	^ true
+]
+
+{ #category : 'receiving' }
+DEVSProcessTCPSocket >> waitForDataIfClosed: closedBlock [
+	"Wait, as long as it takes, for bytes or the end of the stream; closedBlock if the connection is over."
+
+	[ self dataAvailable ] whileFalse: [
+		self isConnected ifFalse: [ ^ closedBlock value ].
+		self waitUntil: nil ].
 	^ true
 ]
 

@@ -215,6 +215,13 @@ DEVSProcessComponent >> mailboxOn: anInteger [
 ]
 
 { #category : 'transport' }
+DEVSProcessComponent >> nameOfAddress: anAddress [
+	"The name of the component that has this address (a SocketAddress, bytes or a string), or nil."
+
+	^ processSimulation nameOfHostAt: (NetNameResolver stringFromAddress: anAddress)
+]
+
+{ #category : 'transport' }
 DEVSProcessComponent >> nextEphemeralPort [
 	"The next port of the component's own choosing, from 49152 on, for UDP and TCP alike. A port is not given out twice."
 
@@ -303,6 +310,14 @@ DEVSProcessComponent >> reportUnhandledError: anError [
 		component: self
 		detail: anError class name , ': ' , anError messageText asString.
 	Processor activeProcess terminate
+]
+
+{ #category : 'transport' }
+DEVSProcessComponent >> resolveHost: aString [
+	"What a name means to a process of this component, without a look at the network: a SocketAddress for the address of a component, nil for a name nobody has. See DEVSProcessSimulation>>addressOfHost:seenFrom:."
+
+	^ (processSimulation addressOfHost: aString seenFrom: self) ifNotNil: [ :string |
+		[ SocketAddress fromDottedString: string ] on: Error do: [ :error | error return: string ] ]
 ]
 
 { #category : 'control' }
