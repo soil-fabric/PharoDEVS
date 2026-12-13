@@ -8,10 +8,10 @@ Class {
 { #category : 'baselines' }
 BaselineOfPharoDEVS >> baseline: spec [
 	<baseline>
-	self zinc: spec.
 	spec
 		for: #common
 		do: [ 
+			self zinc: spec.
 			spec
 				package: 'DEVS-Core';
 				package: 'DEVS-Core-Tests' with: [ spec requires: #('DEVS-Core') ];
