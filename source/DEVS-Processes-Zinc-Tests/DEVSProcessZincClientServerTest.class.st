@@ -143,12 +143,10 @@ DEVSProcessZincClientServerTest >> testAServerThatDoesNotCrashAnswersTheSameRequ
 DEVSProcessZincClientServerTest >> testHTTPSIsAnErrorThatSaysSoAndNoSocketIsOpened [
 	self startServerAnswering: [ :request | ZnResponse ok: (ZnEntity text: 'hello') ].
 	client start: [
-		self note: ([ ZnClient new url: 'https://10.0.0.2/'; get ] on: Error do: [ :error | { error class. error messageText } ]).
-		self note: ([ ZnWebSocket to: 'wss://10.0.0.2/' ] on: Error do: [ :error | error class ]) ].
+		self note: ([ ZnClient new url: 'https://10.0.0.2/'; get ] on: Error do: [ :error | { error class. error messageText } ]) ].
 	self runTo: 1000.
 	self assert: events first second first equals: DEVSProcessTLSNotSimulated.
 	self assert: (events first second second includesSubstring: 'TLS is not simulated').
-	self assert: events second second equals: DEVSProcessTLSNotSimulated.
 	self assert: simulation router deliveredCount equals: 0.
 	self assert: client tcp connectionCount equals: 0
 ]

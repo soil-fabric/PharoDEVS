@@ -148,7 +148,7 @@ DEVSProcessZincImageTest >> testTheSameRunGivesTheSameEvents [
 
 { #category : 'running' }
 DEVSProcessZincImageTest >> traceOfARunWithLoss [
-	"A request and an answer of many segments, with a lost piece, and a WebSocket exchange: what happened, when, and what the router did."
+	"A request and an answer of many segments, with a lost piece: what happened, when, and what the router did."
 
 	| body |
 	DEVSProcessSimulation releaseHooks.
