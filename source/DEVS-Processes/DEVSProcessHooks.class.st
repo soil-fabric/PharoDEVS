@@ -1,9 +1,9 @@
 "
 Everything a simulation changes in the image, in one place, for the length of one run.
 
-Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Three methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too - and the clock-based seed of Random (every Random new). All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
+Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Four methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new) and Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component and outside one a real socket. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
 
-It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the classes of the singletons and the method tables of Time class and Random as they were.
+It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the classes of the singletons and the method tables of Time class, Random and Socket class as they were.
 "
 Class {
 	#name : 'DEVSProcessHooks',
@@ -89,7 +89,14 @@ DEVSProcessHooks >> initialize [
 			source: 'useClockBasedSeed
 	^ DEVSProcessContext value
 		ifNil: [ self {original} ]
-		ifNotNil: [ :component | self seed: component nextSeed ]' }
+		ifNotNil: [ :component | self seed: component nextSeed ]'.
+		DEVSProcessMethodSwap
+			in: Socket class
+			selector: #newUDP
+			source: 'newUDP
+	^ DEVSProcessContext value
+		ifNil: [ self {original} ]
+		ifNotNil: [ :component | DEVSProcessUDPSocket component: component ]' }
 ]
 
 { #category : 'operations' }

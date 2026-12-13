@@ -1,5 +1,5 @@
 "
-The hooks are there for a run and not a moment longer. After a run that ended in any way - normally, with an error in the model, at its deadline, with processes that wait in their ensure blocks - the image is as it was: the classes of the singletons, the method tables of Time class and Random, and no process of the simulation left. And while it runs, a process that belongs to no component gets what it always got.
+The hooks are there for a run and not a moment longer. After a run that ended in any way - normally, with an error in the model, at its deadline, with processes that wait in their ensure blocks - the image is as it was: the classes of the singletons, the method tables of Time class, Random and Socket class, and no process of the simulation left. And while it runs, a process that belongs to no component gets what it always got.
 "
 Class {
 	#name : 'DEVSProcessHooksTest',
@@ -24,6 +24,7 @@ DEVSProcessHooksTest >> imageState [
 		SharedRandom globalGenerator identityHash.
 		self methodsOf: Time class.
 		self methodsOf: Random.
+		self methodsOf: Socket class.
 		DEVSProcessSimulation current.
 		self simulationProcesses }
 ]
@@ -51,6 +52,23 @@ DEVSProcessHooksTest >> simulationProcesses [
 DEVSProcessHooksTest >> tearDown [
 	DEVSProcessSimulation releaseHooks.
 	super tearDown
+]
+
+{ #category : 'tests' }
+DEVSProcessHooksTest >> testAProcessWithoutAComponentGetsARealUDPSocketWhileTheRunGoes [
+	| seen |
+	simulation network addComponent: (DEVSPluggableTrigger new
+		name: #probe;
+		period: 1;
+		onTickDo: [
+			| socket |
+			socket := Socket newUDP.
+			seen := socket class.
+			socket closeAndDestroy ];
+		yourself).
+	(simulation componentNamed: 'victim') start: [ (Delay forMilliseconds: 10) wait ].
+	simulation runTo: 5.
+	self assert: seen equals: Socket
 ]
 
 { #category : 'tests' }
@@ -90,6 +108,25 @@ DEVSProcessHooksTest >> testAfterAComponentCrashedInTheMiddleOfADelay [
 	simulation runTo: 1000.
 	self assert: self imageState equals: before.
 	self assert: simulation leakedProcesses isEmpty
+]
+
+{ #category : 'tests' }
+DEVSProcessHooksTest >> testAfterAComponentCrashedWithOpenSockets [
+	| before |
+	before := self imageState.
+	(simulation componentNamed: 'victim') start: [
+		| socket |
+		socket := Socket newUDP setPort: 9; yourself.
+		[ socket waitForData ] ensure: [ socket closeAndDestroy ] ].
+	(simulation addComponentNamed: 'other' address: '10.0.0.2') start: [
+		[ Socket newUDP waitForData ] fork.
+		Socket newUDP sendUDPData: 'x' toHost: #[ 10 0 0 1 ] port: 9.
+		(Delay forSeconds: 100) wait ].
+	simulation at: 50 crash: 'victim'.
+	simulation runTo: 1000.
+	self assert: self imageState equals: before.
+	self assert: simulation leakedProcesses isEmpty.
+	self assert: simulation unhandledErrors isEmpty
 ]
 
 { #category : 'tests' }
@@ -153,11 +190,13 @@ DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 		onTickDo: [ inside := {
 			DEVSProcessSimulation current == simulation.
 			Time class includesSelector: #devsOriginalMicrosecondClockValue.
-			Random includesSelector: #devsOriginalUseClockBasedSeed } ];
+			Random includesSelector: #devsOriginalUseClockBasedSeed.
+			Socket class includesSelector: #devsOriginalNewUDP } ];
 		yourself).
 	(simulation componentNamed: 'victim') start: [ (Delay forMilliseconds: 10) wait ].
 	simulation runTo: 5.
-	self assert: inside equals: { true. true. true }.
+	self assert: inside equals: { true. true. true. true }.
 	self assert: DEVSProcessSimulation current isNil.
-	self deny: (Time class includesSelector: #devsOriginalMicrosecondClockValue)
+	self deny: (Time class includesSelector: #devsOriginalMicrosecondClockValue).
+	self deny: (Socket class includesSelector: #devsOriginalNewUDP)
 ]

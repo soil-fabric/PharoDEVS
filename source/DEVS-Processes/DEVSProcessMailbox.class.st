@@ -26,6 +26,17 @@ DEVSProcessMailbox class >> component: aComponent port: anInteger [
 
 { #category : 'operations' }
 DEVSProcessMailbox >> close [
+	"Closing wakes a process that waits here: it gets nil from #receive and its variants."
+
+	open ifFalse: [ ^ self ].
+	self closeQuietly.
+	semaphore signal
+]
+
+{ #category : 'operations' }
+DEVSProcessMailbox >> closeQuietly [
+	"Closed without waking a waiting process: for the end of a run, where the processes are ended anyway and should not see their socket go first."
+
 	open ifFalse: [ ^ self ].
 	open := false.
 	messages removeAll.
@@ -65,18 +76,18 @@ DEVSProcessMailbox >> printOn: aStream [
 
 { #category : 'operations' }
 DEVSProcessMailbox >> receive [
-	"Wait for the next datagram, as long as it takes. Answers a DEVSNetworkMessage."
+	"Wait for the next datagram, as long as it takes. Answers a DEVSNetworkMessage, or nil when the mailbox was closed meanwhile."
 
 	semaphore wait.
-	^ messages removeFirst
+	^ messages ifEmpty: [ nil ] ifNotEmpty: [ messages removeFirst ]
 ]
 
 { #category : 'operations' }
 DEVSProcessMailbox >> receiveTimeout: milliseconds [
-	"Wait for the next datagram for up to that many milliseconds of model time. Answers a DEVSNetworkMessage, or nil if none came."
+	"Wait for the next datagram for up to that many milliseconds of model time. Answers a DEVSNetworkMessage, or nil if none came or the mailbox was closed meanwhile."
 
 	(semaphore waitTimeoutMilliseconds: milliseconds) ifTrue: [ ^ nil ].
-	^ messages removeFirst
+	^ messages ifEmpty: [ nil ] ifNotEmpty: [ messages removeFirst ]
 ]
 
 { #category : 'operations' }
