@@ -49,6 +49,26 @@ DEVSProcessHooksTest >> simulationProcesses [
 ]
 
 { #category : 'running' }
+DEVSProcessHooksTest >> startTCPPair [
+	"The victim listens and answers what it reads; another component connects, writes, and waits for the answer. Both close their sockets when they are ended."
+
+	simulation router defaultLatency: 10.
+	(simulation componentNamed: 'victim') start: [
+		| listener accepted |
+		listener := Socket newTCP.
+		listener listenOn: 80 backlogSize: 4.
+		[ accepted := listener waitForAcceptFor: 100.
+		[ accepted waitForDataFor: 100 ] ensure: [ accepted closeAndDestroy ] ]
+			ensure: [ listener closeAndDestroy ] ].
+	(simulation addComponentNamed: 'other' address: '10.0.0.2') start: [
+		| socket |
+		socket := Socket newTCP.
+		[ socket connectTo: #[ 10 0 0 1 ] port: 80 waitForConnectionFor: 5.
+		socket sendData: 'x'.
+		socket waitForDataFor: 100 ] ensure: [ socket closeAndDestroy ] ]
+]
+
+{ #category : 'running' }
 DEVSProcessHooksTest >> tearDown [
 	DEVSProcessSimulation releaseHooks.
 	super tearDown
@@ -130,6 +150,30 @@ DEVSProcessHooksTest >> testAfterAComponentCrashedWithOpenSockets [
 ]
 
 { #category : 'tests' }
+DEVSProcessHooksTest >> testAfterAComponentCrashedWithOpenTCPConnections [
+	| before |
+	before := self imageState.
+	self startTCPPair.
+	simulation at: 50 crash: 'victim'.
+	simulation runTo: 1000.
+	self assert: self imageState equals: before.
+	self assert: simulation leakedProcesses isEmpty.
+	self assert: simulation unhandledErrors isEmpty
+]
+
+{ #category : 'tests' }
+DEVSProcessHooksTest >> testAfterAComponentWasStoppedWithOpenTCPConnections [
+	| before |
+	before := self imageState.
+	self startTCPPair.
+	simulation at: 50 stop: 'victim'.
+	simulation runTo: 1000.
+	self assert: self imageState equals: before.
+	self assert: simulation leakedProcesses isEmpty.
+	self assert: simulation unhandledErrors isEmpty
+]
+
+{ #category : 'tests' }
 DEVSProcessHooksTest >> testAfterANormalRun [
 	| before |
 	before := self imageState.
@@ -182,6 +226,18 @@ DEVSProcessHooksTest >> testAfterARunThatEndedWithAnErrorInTheModel [
 ]
 
 { #category : 'tests' }
+DEVSProcessHooksTest >> testAfterARunThatEndedWithTCPConnectionsOpenAndSegmentsNotConfirmed [
+	| before |
+	before := self imageState.
+	self startTCPPair.
+	simulation at: 45 do: [ :each | simulation router simulateNetworkPartition: '10.0.0.1' and: '10.0.0.2' ].
+	simulation runTo: 1000.
+	self assert: self imageState equals: before.
+	self assert: simulation leakedProcesses isEmpty.
+	self assert: simulation unhandledErrors isEmpty
+]
+
+{ #category : 'tests' }
 DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 	| inside |
 	simulation network addComponent: (DEVSPluggableTrigger new
@@ -191,12 +247,16 @@ DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 			DEVSProcessSimulation current == simulation.
 			Time class includesSelector: #devsOriginalMicrosecondClockValue.
 			Random includesSelector: #devsOriginalUseClockBasedSeed.
-			Socket class includesSelector: #devsOriginalNewUDP } ];
+			Socket class includesSelector: #devsOriginalNewUDP.
+			Socket class includesSelector: #devsOriginalNewTCP.
+			Socket class includesSelector: #devsOriginalNewTCP: } ];
 		yourself).
 	(simulation componentNamed: 'victim') start: [ (Delay forMilliseconds: 10) wait ].
 	simulation runTo: 5.
-	self assert: inside equals: { true. true. true. true }.
+	self assert: inside equals: { true. true. true. true. true. true }.
 	self assert: DEVSProcessSimulation current isNil.
 	self deny: (Time class includesSelector: #devsOriginalMicrosecondClockValue).
-	self deny: (Socket class includesSelector: #devsOriginalNewUDP)
+	self deny: (Socket class includesSelector: #devsOriginalNewUDP).
+	self deny: (Socket class includesSelector: #devsOriginalNewTCP).
+	self deny: (Socket class includesSelector: #devsOriginalNewTCP:)
 ]
