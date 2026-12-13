@@ -249,7 +249,8 @@ DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 			Random includesSelector: #devsOriginalUseClockBasedSeed.
 			Socket class includesSelector: #devsOriginalNewUDP.
 			Socket class includesSelector: #devsOriginalNewTCP.
-			Socket class includesSelector: #devsOriginalNewTCP: } ];
+			"Pharo 12 has no Socket class>>newTCP:, and then there is nothing to swap"
+			(Socket class includesSelector: #newTCP:) = (Socket class includesSelector: #devsOriginalNewTCP:) } ];
 		yourself).
 	(simulation componentNamed: 'victim') start: [ (Delay forMilliseconds: 10) wait ].
 	simulation runTo: 5.
