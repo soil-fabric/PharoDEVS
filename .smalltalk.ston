@@ -2,6 +2,7 @@ SmalltalkCISpec {
   #loading : [
     SCIMetacelloLoadSpec {
       #baseline : 'PharoDEVS',
+      #load : [ 'default', 'ProcessesZinc' ],
       #platforms : [ #pharo ],
       #directory : 'source',
       #onConflict : #useIncoming

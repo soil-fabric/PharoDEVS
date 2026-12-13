@@ -32,10 +32,12 @@ DEVSProcessZincTestCase >> note: anObject [
 
 { #category : 'running' }
 DEVSProcessZincTestCase >> runTo: milliseconds [
-	"A process that died of an error would only show as a missing note; so a run of these has none."
+	"A process that died of an error would only show as a missing note; so a run of these has none, and when there is one the failure says what it was."
 
 	simulation runTo: milliseconds.
-	self assert: simulation unhandledErrors isEmpty
+	self
+		assert: simulation unhandledErrors isEmpty
+		description: 'A process died of an unhandled error: ' , (', ' join: (simulation unhandledErrors collect: #printString))
 ]
 
 { #category : 'running' }
