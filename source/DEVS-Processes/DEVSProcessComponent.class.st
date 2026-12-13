@@ -23,7 +23,8 @@ Class {
 		'inTransition',
 		'state',
 		'undeliveredCount',
-		'droppedWhileDownCount'
+		'droppedWhileDownCount',
+		'ephemeralPort'
 	],
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
@@ -66,6 +67,17 @@ DEVSProcessComponent >> bind: anInteger [
 
 	mailboxes at: anInteger ifPresent: [ :box | ^ self error: 'port ' , anInteger asString , ' is already bound' ].
 	^ mailboxes at: anInteger put: (DEVSProcessMailbox component: self port: anInteger)
+]
+
+{ #category : 'transport' }
+DEVSProcessComponent >> bindEphemeral [
+	"A mailbox on a port of the component's own choosing, for whoever sends without having bound one: an answer has to find its way back. The ports count up from 49152 and are not given out twice, so a late answer to a closed socket does not reach the next one."
+
+	| port |
+	[ port := ephemeralPort.
+	ephemeralPort := ephemeralPort + 1.
+	mailboxes includesKey: port ] whileTrue.
+	^ self bind: port
 ]
 
 { #category : 'alarms' }
@@ -150,6 +162,7 @@ DEVSProcessComponent >> initialize [
 	self addOutputPortNamed: #out.
 	state := #new.
 	droppedWhileDownCount := 0.
+	ephemeralPort := 49152.
 	alarms := SortedCollection sortBlock: [ :a :b | a isBefore: b ].
 	outbox := OrderedCollection new.
 	mailboxes := Dictionary new.
@@ -229,7 +242,7 @@ DEVSProcessComponent >> prepareTeardown [
 
 	pendingStart := nil.
 	outbox removeAll.
-	mailboxes values do: [ :box | box close ]
+	mailboxes values do: [ :box | box closeQuietly ]
 ]
 
 { #category : 'printing' }
