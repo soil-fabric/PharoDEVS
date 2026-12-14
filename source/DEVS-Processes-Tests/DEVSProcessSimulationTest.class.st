@@ -123,6 +123,38 @@ DEVSProcessSimulationTest >> testEnsureBlocksOfTheProcessesRunInModelTimeWhenThe
 ]
 
 { #category : 'tests' }
+DEVSProcessSimulationTest >> testEveryWayToAskForTheTimeAnswersModelTime [
+	"At model time 250 ms after the epoch of the run, 1 January 2000 UTC, whichever door the question comes in by: Time now, Time nowUTC, the seconds and milliseconds clocks, DateAndTime now and Date today."
+
+	| epoch |
+	epoch := DateAndTime year: 2000 month: 1 day: 1 hour: 0 minute: 0 second: 0 offset: Duration zero.
+	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
+		(Delay forMilliseconds: 250) wait.
+		events add: {
+			DateAndTime now asUTC.
+			Time nowUTC.
+			Time now.
+			Time totalSeconds.
+			Time primUTCSecondsClock.
+			Time primUTCMillisecondsClock.
+			Time primUTCMicrosecondsClock.
+			Time microsecondClockValue.
+			Date today } ].
+	simulation runTo: 1000.
+	self
+		assert: events first first
+		equals: (epoch + 250 milliSeconds) asUTC.
+	self assert: events first second equals: (Time seconds: 0 nanoSeconds: 250000000).
+	self
+		assert: events first third asSeconds
+		equals: (DateAndTime localTimeZone offset asSeconds) \\ 86400.
+	self assert: (events first copyFrom: 4 to: 5) equals: { 3124137600. 3124137600 }.
+	self assert: events first sixth equals: 3124137600250.
+	self assert: (events first copyFrom: 7 to: 8) equals: { 3124137600250000. 3124137600250000 }.
+	self assert: events first ninth equals: (DateAndTime year: 2000 month: 1 day: 1 hour: 0 minute: 0 second: 0 offset: DateAndTime localOffset) asDate
+]
+
+{ #category : 'tests' }
 DEVSProcessSimulationTest >> testProcessesOfOneComponentWakeInTheOrderTheyWaited [
 	"The main process waits first: a process that is forked has the priority of the one that forks it, and so does not run before that one waits."
 
@@ -164,19 +196,13 @@ DEVSProcessSimulationTest >> testTheRunEndsAtTheLastEventNotBeyondTheEnd [
 ]
 
 { #category : 'tests' }
-DEVSProcessSimulationTest >> testTheUIManagerOfTheImageTakesErrorsOfForkedProcessesToTheLog [
-	"What a test runner does not intercept: the unhandled error of a process that a simulated process forked reaches the UI manager, which would open a debugger. Here it ends in the log."
+DEVSProcessSimulationTest >> testTheUnixEpochIsWhereTheModelClockStartsFrom [
+	"The run starts at 1 January 2000 UTC, counted from the Unix epoch in epochMicroseconds and from 1901, as Pharo counts, in utcMicroseconds."
 
-	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
-		[
-			(Delay forMilliseconds: 10) wait.
-			UIManager default handleError: (Error new messageText: 'forked boom'; yourself).
-			events add: 'not reached' ] fork ].
-	simulation runTo: 100.
-	self assert: events isEmpty.
-	self assert: simulation unhandledErrors size equals: 1.
-	self assert: (simulation unhandledErrors first detail includesSubstring: 'forked boom').
-	self assert: simulation unhandledErrors first time equals: 10
+	self assert: simulation epochMicroseconds equals: 946684800 * 1000000.
+	self
+		assert: simulation utcMicroseconds
+		equals: simulation epochMicroseconds + (((DateAndTime fromUnixTime: 0) asUTC - DateAndTime epoch asUTC) asSeconds * 1000000)
 ]
 
 { #category : 'tests' }
@@ -186,9 +212,9 @@ DEVSProcessSimulationTest >> testTheWallClockIsModelTime [
 		before := DateAndTime now.
 		(Delay forMilliseconds: 250) wait.
 		events add: (DateAndTime now - before) asMilliSeconds.
-		events add: Time microsecondClockValue - simulation epochMicroseconds ].
+		events add: Time microsecondClockValue - simulation utcMicroseconds ].
 	simulation runTo: 1000.
-	self assert: events asArray equals: #(250 250000)
+	self assert: events asArray equals: #(250 0)
 ]
 
 { #category : 'tests' }

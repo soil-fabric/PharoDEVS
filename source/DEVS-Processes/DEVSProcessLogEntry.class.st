@@ -39,6 +39,11 @@ DEVSProcessLogEntry >> isUnhandledError [
 	^ kind == #unhandledError
 ]
 
+{ #category : 'testing' }
+DEVSProcessLogEntry >> isWarning [
+	^ kind == #warning
+]
+
 { #category : 'accessing' }
 DEVSProcessLogEntry >> kind [
 	^ kind
