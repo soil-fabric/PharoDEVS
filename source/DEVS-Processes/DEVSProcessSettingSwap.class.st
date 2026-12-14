@@ -1,5 +1,5 @@
 "
-Puts an object of mine in the place that Pharo gives a setter for - Delay scheduler:, ZnNetworkingUtils default: - for a while, and puts the original back. The object is made from the original when it is installed; it wraps it. It is not a hack into the class of a singleton: everything that asks the place gets my object, everything that my object does not decide goes on to the original.
+Puts an object of mine in the place that Pharo gives a setter for - Delay scheduler:, ZnNetworkingUtils default: - for a while, and puts the original back. The object is made from the original when it is installed - a wrapper, or a copy of a subclass, as the maker block says. The class of the original is not touched: everything that asks the place gets the replacement.
 
 Restore puts the original back only where mine still is. If somebody has set another object meanwhile, the original is not put over it: that is an error, and signaled, so that it is seen.
 "
