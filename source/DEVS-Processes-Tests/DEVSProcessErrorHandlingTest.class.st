@@ -79,18 +79,29 @@ DEVSProcessErrorHandlingTest >> testAWarningIsLoggedAndTheProcessGoesOn [
 
 { #category : 'tests' }
 DEVSProcessErrorHandlingTest >> testAnErrorInAForkedProcessEndsInTheLog [
-	"What an error nobody handled does at the end: #unhandledErrorAction, which is what UnhandledError>>defaultAction sends. Signaling an Error here would be seen first by the test monitor of SUnit, which keeps a process that was forked during a test and never lets it come to its error handler; a test runner is the one thing that is not the same as a run outside it."
+	"A real Error, outside the test runner: under SUnit the execution environment wraps every process that is forked while a test runs, and its process monitor keeps an errored process suspended, so the error never reaches the error handler of the process. A run in production is not under SUnit; DefaultExecutionEnvironment is what it has."
 
 	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
 		[
 			(Delay forMilliseconds: 10) wait.
-			(Error new messageText: 'forked boom'; yourself) unhandledErrorAction.
+			Error signal: 'forked boom'.
 			events add: 'not reached' ] fork ].
-	simulation runTo: 100.
+	DefaultExecutionEnvironment beActiveDuring: [ simulation runTo: 100 ].
 	self assert: events isEmpty.
 	self assert: simulation unhandledErrors size equals: 1.
 	self assert: (simulation unhandledErrors first detail includesSubstring: 'forked boom').
 	self assert: simulation unhandledErrors first time equals: 10
+]
+
+{ #category : 'tests' }
+DEVSProcessErrorHandlingTest >> testAnErrorInAForkedProcessOfAForkedProcessEndsInTheLog [
+	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
+		[ [
+			(Delay forMilliseconds: 10) wait.
+			Error signal: 'deep boom' ] fork ] fork ].
+	DefaultExecutionEnvironment beActiveDuring: [ simulation runTo: 100 ].
+	self assert: simulation unhandledErrors size equals: 1.
+	self assert: (simulation unhandledErrors first detail includesSubstring: 'deep boom')
 ]
 
 { #category : 'tests' }
