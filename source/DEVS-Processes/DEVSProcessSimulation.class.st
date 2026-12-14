@@ -502,3 +502,8 @@ DEVSProcessSimulation >> unscheduleDelay: aDelay [
 		^ true ].
 	^ DEVSProcessContext value notNil
 ]
+
+{ #category : 'accessing' }
+DEVSProcessSimulation >> warnings [
+	^ log select: #isWarning
+]

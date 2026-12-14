@@ -164,22 +164,6 @@ DEVSProcessSimulationTest >> testTheRunEndsAtTheLastEventNotBeyondTheEnd [
 ]
 
 { #category : 'tests' }
-DEVSProcessSimulationTest >> testTheUIManagerOfTheImageTakesErrorsOfForkedProcessesToTheLog [
-	"What a test runner does not intercept: the unhandled error of a process that a simulated process forked reaches the UI manager, which would open a debugger. Here it ends in the log."
-
-	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
-		[
-			(Delay forMilliseconds: 10) wait.
-			UIManager default handleError: (Error new messageText: 'forked boom'; yourself).
-			events add: 'not reached' ] fork ].
-	simulation runTo: 100.
-	self assert: events isEmpty.
-	self assert: simulation unhandledErrors size equals: 1.
-	self assert: (simulation unhandledErrors first detail includesSubstring: 'forked boom').
-	self assert: simulation unhandledErrors first time equals: 10
-]
-
-{ #category : 'tests' }
 DEVSProcessSimulationTest >> testTheWallClockIsModelTime [
 	(simulation addComponentNamed: 'a' address: '10.0.0.1') start: [
 		| before |

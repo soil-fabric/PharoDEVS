@@ -25,7 +25,8 @@ Class {
 		'undeliveredCount',
 		'droppedWhileDownCount',
 		'ephemeralPort',
-		'tcp'
+		'tcp',
+		'errorHandler'
 	],
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
@@ -111,6 +112,13 @@ DEVSProcessComponent >> droppedWhileDownCount [
 { #category : 'alarms' }
 DEVSProcessComponent >> earliestAlarm [
 	^ alarms ifEmpty: [ nil ] ifNotEmpty: [ alarms first ]
+]
+
+{ #category : 'accessing' }
+DEVSProcessComponent >> errorHandler [
+	"What the processes of this component ask for an unhandled error, warning or notification: Process>>errorHandler."
+
+	^ errorHandler ifNil: [ errorHandler := DEVSProcessErrorHandler component: self ]
 ]
 
 { #category : 'modeling' }
@@ -312,6 +320,16 @@ DEVSProcessComponent >> reportUnhandledError: anError [
 	Processor activeProcess terminate
 ]
 
+{ #category : 'processes' }
+DEVSProcessComponent >> reportWarning: aWarning [
+	"A process of this component signaled a warning nobody handled. It is written to the log of the run, and goes on."
+
+	processSimulation
+		log: #warning
+		component: self
+		detail: aWarning class name , ': ' , aWarning messageText asString
+]
+
 { #category : 'transport' }
 DEVSProcessComponent >> resolveHost: aString [
 	"What a name means to a process of this component, without a look at the network: a SocketAddress for the address of a component, nil for a name nobody has. See DEVSProcessSimulation>>addressOfHost:seenFrom:."
@@ -357,15 +375,17 @@ DEVSProcessComponent >> send: aMessage [
 { #category : 'processes' }
 DEVSProcessComponent >> spawn: aBlock named: aString [
 	"A process of this component. It is at its own priority above the controller of the simulation, so it runs - until it waits - as soon as it is started.
-	Its unhandled errors are caught here: under a test runner the process monitor of the test is the first to see an error of a process that is forked while the test runs, and what it does with it - it keeps the process suspended - never gets to the UI manager that the hooks take over. Processes that this one forks are not wrapped; where there is no test runner their errors reach the UI manager and so the log."
+	Its error handler is the one of this component, and so is that of every process it forks (see DEVSProcessContext>>installValue:intoForked:from:); an unhandled error, warning or notification reaches it by Process>>handleError: and the like.
+	Besides that, an unhandled exception is caught here and given to that same handler: under a test runner the process monitor of the test is the first to see an error of a process that is forked while the test runs, and what it does with it - it keeps the process suspended - never gets to the error handler of the process. Processes that this one forks are not wrapped: under a test runner their errors are the monitor's, where there is none they reach the error handler and so the log."
 
 	| component |
 	component := self.
 	^ [
 		DEVSProcessContext value: component.
+		Processor activeProcess errorHandler: component errorHandler.
 		[ aBlock value ]
 			on: UnhandledError
-			do: [ :unhandled | component reportUnhandledError: unhandled exception ] ]
+			do: [ :unhandled | unhandled exception unhandledErrorAction ] ]
 		forkAt: processSimulation processPriority
 		named: self name , ' ' , aString
 ]
