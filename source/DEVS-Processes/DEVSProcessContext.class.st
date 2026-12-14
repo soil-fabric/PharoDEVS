@@ -14,3 +14,11 @@ Class {
 DEVSProcessContext class >> isInheritable [
 	^ true
 ]
+
+{ #category : 'inheriting' }
+DEVSProcessContext >> installValue: aComponent intoForked: newProcess from: ownerProcess [
+	"A process forked by one of a component belongs to it, and asks its error handler what to do with an unhandled error."
+
+	super installValue: aComponent intoForked: newProcess from: ownerProcess.
+	newProcess errorHandler: aComponent errorHandler
+]
