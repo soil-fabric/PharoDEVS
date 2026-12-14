@@ -12,3 +12,8 @@ Class {
 DEVSProcessSwapProbe >> answer [
 	^ 42
 ]
+
+{ #category : 'accessing' }
+DEVSProcessSwapProbe >> other [
+	^ 7
+]
