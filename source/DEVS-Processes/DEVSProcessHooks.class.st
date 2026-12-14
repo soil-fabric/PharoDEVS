@@ -71,11 +71,11 @@ DEVSProcessHooks >> initialize [
 		DEVSProcessClassSwap on: SharedRandom globalGenerator overrides: self class sharedRandomOverrides.
 		DEVSProcessMethodSwap
 			in: Time class
-			selector: #microsecondClockValue
-			source: 'microsecondClockValue
+			selector: #primUTCMicrosecondsClock
+			source: 'primUTCMicrosecondsClock
 	^ DEVSProcessContext value
 		ifNil: [ self {original} ]
-		ifNotNil: [ :component | component nowMicroseconds ]'.
+		ifNotNil: [ :component | component utcMicroseconds ]'.
 		DEVSProcessMethodSwap
 			in: Time class
 			selector: #millisecondClockValue

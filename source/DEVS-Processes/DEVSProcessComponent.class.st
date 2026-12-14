@@ -417,3 +417,10 @@ DEVSProcessComponent >> undeliveredCount [
 
 	^ undeliveredCount
 ]
+
+{ #category : 'time' }
+DEVSProcessComponent >> utcMicroseconds [
+	"What Time primUTCMicrosecondsClock answers to a process of this component, see DEVSProcessSimulation>>utcMicroseconds."
+
+	^ processSimulation utcMicroseconds
+]
