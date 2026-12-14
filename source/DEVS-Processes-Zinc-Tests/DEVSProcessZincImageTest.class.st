@@ -9,6 +9,16 @@ Class {
 }
 
 { #category : 'running' }
+DEVSProcessZincImageTest >> aliasProblemsOf: aBehavior [
+	"The aliases that a swap leaves behind are the originals: each one is the very CompiledMethod that is under the selector it is an alias of. What is not, is answered; after a run, and before it, that is nothing."
+
+	^ ((aBehavior selectors select: [ :each | each beginsWith: 'devsOriginal' ]) asSortedCollection select: [ :alias | | target |
+		target := (alias allButFirst: 'devsOriginal' size) asString.
+		target := (target first asLowercase asString , target allButFirst) asSymbol.
+		(aBehavior includesSelector: target) not or: [ (aBehavior compiledMethodAt: alias) ~~ (aBehavior compiledMethodAt: target) ] ]) asArray
+]
+
+{ #category : 'running' }
 DEVSProcessZincImageTest >> imageState [
 	"What the hooks touch, as values that can be compared."
 
@@ -21,6 +31,10 @@ DEVSProcessZincImageTest >> imageState [
 		self methodsOf: Socket class.
 		self methodsOf: Time class.
 		self methodsOf: Random.
+		self aliasProblemsOf: Time class.
+		self aliasProblemsOf: Random.
+		self aliasProblemsOf: Socket class.
+		self aliasProblemsOf: NetNameResolver class.
 		Delay scheduler class.
 		UIManager default class.
 		SharedRandom globalGenerator class.
@@ -30,7 +44,9 @@ DEVSProcessZincImageTest >> imageState [
 
 { #category : 'running' }
 DEVSProcessZincImageTest >> methodsOf: aBehavior [
-	^ (aBehavior selectors asSortedCollection collect: [ :each |
+	"The methods of a class by selector and identity - without the aliases of the method swaps, which stay in the table after a run (see aliasProblemsOf:)."
+
+	^ ((aBehavior selectors reject: [ :each | each beginsWith: 'devsOriginal' ]) asSortedCollection collect: [ :each |
 		each -> (aBehavior compiledMethodAt: each) identityHash ]) asArray
 ]
 
