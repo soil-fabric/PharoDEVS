@@ -1,9 +1,9 @@
 "
 Everything a simulation changes in the image, in one place, for the length of one run.
 
-Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Nine methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, Socket class>>newTCP and newTCP:, which answer a simulated TCP socket, and the three ways of NetNameResolver class to look up a name or an address, which a component answers from the names and addresses of the components of the run instead of from the network; outside a component each of them is the real one. What depends on more than the image has - Zinc - is added by subclasses of DEVSProcessHooksExtension, and installed and restored here like the rest. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
+Three things are put in place for a run, in three ways. The delay scheduler (Delay, and with it every Semaphore timeout) is replaced through its setter, Delay scheduler:, by a DEVSProcessDelayScheduler that wraps the real one; the same way, with ZnNetworkingUtils default:, the networking utils of Zinc are replaced - see DEVSProcessZincHooks. An unhandled error, warning or notification of a simulated process goes to the log of the run, not to a debugger, through the error handler that the component sets on its processes (DEVSProcessErrorHandler), so no hook is needed. One class swap is left: the shared random generator (what #atRandom draws from) is put into a subclass of its class, because it has no setter. Nine methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, Socket class>>newTCP and newTCP:, which answer a simulated TCP socket, and the three ways of NetNameResolver class to look up a name or an address, which a component answers from the names and addresses of the components of the run instead of from the network; outside a component each of them is the real one. What depends on more than the image has - Zinc - is added by subclasses of DEVSProcessHooksExtension, and installed and restored here like the rest. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
 
-It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the classes of the singletons and the method tables of Time class, Random and Socket class as they were.
+It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the class of the shared random generator, the method tables of Time class, Random and Socket class, and what the setters held as they were; a setter's place is restored only if it still holds what the run put there.
 "
 Class {
 	#name : 'DEVSProcessHooks',
@@ -15,19 +15,6 @@ Class {
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
 }
-
-{ #category : 'sources' }
-DEVSProcessHooks class >> delaySchedulerOverrides [
-	^ Dictionary new
-		at: #schedule: put: 'schedule: aDelay
-	^ DEVSProcessContext value
-		ifNil: [ super schedule: aDelay ]
-		ifNotNil: [ :component | component scheduleDelay: aDelay ]';
-		at: #unschedule: put: 'unschedule: aDelay
-	^ (DEVSProcessSimulation current notNil and: [ DEVSProcessSimulation current unscheduleDelay: aDelay ])
-		ifFalse: [ super unschedule: aDelay ]';
-		yourself
-]
 
 { #category : 'sources' }
 DEVSProcessHooks class >> sharedRandomOverrides [
@@ -47,35 +34,25 @@ DEVSProcessHooks class >> sharedRandomOverrides [
 		yourself
 ]
 
-{ #category : 'sources' }
-DEVSProcessHooks class >> uiManagerOverrides [
-	^ Dictionary new
-		at: #handleError: put: 'handleError: anError
-	^ DEVSProcessContext value
-		ifNil: [ super handleError: anError ]
-		ifNotNil: [ :component | component reportUnhandledError: anError ]';
-		at: #handleError:log: put: 'handleError: anError log: aBoolean
-	^ DEVSProcessContext value
-		ifNil: [ super handleError: anError log: aBoolean ]
-		ifNotNil: [ :component | component reportUnhandledError: anError ]';
-		yourself
-]
-
 { #category : 'initialization' }
 DEVSProcessHooks >> initialize [
 	super initialize.
 	installed := OrderedCollection new.
 	swaps := {
-		DEVSProcessClassSwap on: Delay scheduler overrides: self class delaySchedulerOverrides.
-		DEVSProcessClassSwap on: UIManager default overrides: self class uiManagerOverrides.
+		DEVSProcessSettingSwap
+			on: Delay
+			getter: #scheduler
+			setter: #scheduler:
+			replacingWith: [ :scheduler | DEVSProcessDelayScheduler wrapping: scheduler ]
+			named: 'The delay scheduler'.
 		DEVSProcessClassSwap on: SharedRandom globalGenerator overrides: self class sharedRandomOverrides.
 		DEVSProcessMethodSwap
 			in: Time class
-			selector: #microsecondClockValue
-			source: 'microsecondClockValue
+			selector: #primUTCMicrosecondsClock
+			source: 'primUTCMicrosecondsClock
 	^ DEVSProcessContext value
 		ifNil: [ self {original} ]
-		ifNotNil: [ :component | component nowMicroseconds ]'.
+		ifNotNil: [ :component | component utcMicroseconds ]'.
 		DEVSProcessMethodSwap
 			in: Time class
 			selector: #millisecondClockValue
