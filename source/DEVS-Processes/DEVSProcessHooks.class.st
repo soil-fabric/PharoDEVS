@@ -1,7 +1,7 @@
 "
 Everything a simulation changes in the image, in one place, for the length of one run.
 
-Three singletons are put into a subclass of their class: the delay scheduler (Delay, and with it every Semaphore timeout), the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Nine methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, Socket class>>newTCP and newTCP:, which answer a simulated TCP socket, and the three ways of NetNameResolver class to look up a name or an address, which a component answers from the names and addresses of the components of the run instead of from the network; outside a component each of them is the real one. What depends on more than the image has - Zinc - is added by subclasses of DEVSProcessHooksExtension, and installed and restored here like the rest. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
+The delay scheduler (Delay, and with it every Semaphore timeout) is replaced, by Delay scheduler:, with a DEVSProcessDelayScheduler that wraps the real one. Two singletons are put into a subclass of their class: the UI manager (where an unhandled error of a simulated process goes to the log of the run, not to a debugger) and the shared random generator (what #atRandom draws from). Nine methods are swapped in their method table: the two clocks of Time - which is what DateAndTime now reads, too -, the clock-based seed of Random (every Random new), Socket class>>newUDP, which in a component answers a simulated UDP socket on the mailboxes of the component, Socket class>>newTCP and newTCP:, which answer a simulated TCP socket, and the three ways of NetNameResolver class to look up a name or an address, which a component answers from the names and addresses of the components of the run instead of from the network; outside a component each of them is the real one. What depends on more than the image has - Zinc - is added by subclasses of DEVSProcessHooksExtension, and installed and restored here like the rest. All of them look at the component the running process belongs to and do the ordinary thing for a process that belongs to none.
 
 It is not a package extension on purpose: a method that the package overwrote would be overwritten in every image that loads PharoDEVS, not only during a run. Install and restore leave the classes of the singletons and the method tables of Time class, Random and Socket class as they were.
 "
@@ -15,19 +15,6 @@ Class {
 	#category : 'DEVS-Processes',
 	#package : 'DEVS-Processes'
 }
-
-{ #category : 'sources' }
-DEVSProcessHooks class >> delaySchedulerOverrides [
-	^ Dictionary new
-		at: #schedule: put: 'schedule: aDelay
-	^ DEVSProcessContext value
-		ifNil: [ super schedule: aDelay ]
-		ifNotNil: [ :component | component scheduleDelay: aDelay ]';
-		at: #unschedule: put: 'unschedule: aDelay
-	^ (DEVSProcessSimulation current notNil and: [ DEVSProcessSimulation current unscheduleDelay: aDelay ])
-		ifFalse: [ super unschedule: aDelay ]';
-		yourself
-]
 
 { #category : 'sources' }
 DEVSProcessHooks class >> sharedRandomOverrides [
@@ -66,7 +53,12 @@ DEVSProcessHooks >> initialize [
 	super initialize.
 	installed := OrderedCollection new.
 	swaps := {
-		DEVSProcessClassSwap on: Delay scheduler overrides: self class delaySchedulerOverrides.
+		DEVSProcessSettingSwap
+			on: Delay
+			getter: #scheduler
+			setter: #scheduler:
+			replacingWith: [ :scheduler | DEVSProcessDelayScheduler wrapping: scheduler ]
+			named: 'The delay scheduler'.
 		DEVSProcessClassSwap on: UIManager default overrides: self class uiManagerOverrides.
 		DEVSProcessClassSwap on: SharedRandom globalGenerator overrides: self class sharedRandomOverrides.
 		DEVSProcessMethodSwap
