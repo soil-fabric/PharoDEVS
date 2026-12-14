@@ -503,6 +503,13 @@ DEVSProcessSimulation >> unscheduleDelay: aDelay [
 	^ DEVSProcessContext value notNil
 ]
 
+{ #category : 'time' }
+DEVSProcessSimulation >> utcMicroseconds [
+	"What the clock of Pharo reads at this model time: microseconds since 1 January 1901 UTC, which is where Time primUTCMicrosecondsClock counts from, and what Time now, Time nowUTC, Time totalSeconds and DateAndTime now are made from. #epochMicroseconds counts from the Unix epoch, 2177452800 seconds later."
+
+	^ self nowMicroseconds + (2177452800 * 1000000)
+]
+
 { #category : 'accessing' }
 DEVSProcessSimulation >> warnings [
 	^ log select: #isWarning

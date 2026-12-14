@@ -245,7 +245,7 @@ DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 		period: 1;
 		onTickDo: [ inside := {
 			DEVSProcessSimulation current == simulation.
-			Time class includesSelector: #devsOriginalMicrosecondClockValue.
+			Time class includesSelector: #devsOriginalPrimUTCMicrosecondsClock.
 			Random includesSelector: #devsOriginalUseClockBasedSeed.
 			Socket class includesSelector: #devsOriginalNewUDP.
 			Socket class includesSelector: #devsOriginalNewTCP.
@@ -255,7 +255,7 @@ DEVSProcessHooksTest >> testTheHooksAreInWhileTheRunGoes [
 	simulation runTo: 5.
 	self assert: inside equals: { true. true. true. true. true. true }.
 	self assert: DEVSProcessSimulation current isNil.
-	self deny: (Time class includesSelector: #devsOriginalMicrosecondClockValue).
+	self deny: (Time class includesSelector: #devsOriginalPrimUTCMicrosecondsClock).
 	self deny: (Socket class includesSelector: #devsOriginalNewUDP).
 	self deny: (Socket class includesSelector: #devsOriginalNewTCP).
 	self deny: (Socket class includesSelector: #devsOriginalNewTCP:)
